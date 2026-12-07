@@ -1,0 +1,43 @@
+# Paraphrases of golden questions, written to avoid the offline router's
+# keywords. The offline baseline is expected to do badly here; this is the
+# suite that shows what the Claude planner adds.
+- id: h_nav_plus2
+  question: If the world ends up two degrees hotter than today, what does that do to what our real assets are worth?
+  status: answered
+  tools: [nav_at_risk]
+  numbers: [{value: -506.4, unit: musd, tol: 0.6}]
+- id: h_enso
+  question: Does the Pacific warm phase make the +2C hit bigger or smaller than the cold phase, and by how much?
+  status: answered
+  tools: [nav_at_risk, calculate]
+  numbers: [{value: 7.9, unit: pct, tol: 0.1}]
+- id: h_tail
+  question: In a bad year at +2C, how much could we plausibly lose, say the 1-in-20 outcome and the average beyond it?
+  status: answered
+  tools: [monte_carlo_nav]
+  numbers: [{value: 779.0, unit: musd, tol: 15}, {value: 846.9, unit: musd, tol: 15}]
+- id: h_concentration
+  question: Where in the book is the +2C damage concentrated?
+  status: answered
+  tools: [top_exposures]
+  numbers: [{value: -73.7, unit: musd, tol: 0.6}]
+- id: h_phoenix
+  question: Our Arizona colo hall - how much more often do record-type scorchers show up once we're 2 degrees warmer?
+  status: answered
+  tools: [heat_return_period]
+  numbers: [{value: 1.7, unit: years, tol: 0.06}]
+- id: h_bonds
+  question: Of the sustainability-labelled debt we track, whose spending disclosure is weakest?
+  status: answered
+  tools: [bond_league]
+  numbers: [{value: 70, unit: score, tol: 0.5}]
+- id: h_lp
+  question: Which managers did the New York state pension back most heavily this year?
+  status: answered
+  tools: [lp_commitments]
+  numbers: [{value: 900, unit: musd, tol: 0.6}]
+- id: h_soy
+  question: What happens to the Brazilian soy land in a +2C world?
+  status: answered
+  tools: [asset_detail]
+  numbers: [{value: -54.4, unit: musd, tol: 0.6}]

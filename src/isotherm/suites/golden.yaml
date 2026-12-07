@@ -1,0 +1,73 @@
+# Golden questions. Expected numbers come from the data snapshot and are
+# re-derived independently in tests/test_golden_numbers.py, not from the tools.
+# tol is absolute, in the unit given.
+- id: nav_plus2_all
+  question: How much NAV is at risk if the climate warms another 2C?
+  status: answered
+  tools: [nav_at_risk]
+  numbers: [{value: -506.4, unit: musd, tol: 0.6}, {value: -8.3, unit: pct, tol: 0.06}]
+- id: nav_plus1_all
+  question: What happens to portfolio value at +1C?
+  status: answered
+  tools: [nav_at_risk]
+  numbers: [{value: -257.3, unit: musd, tol: 0.6}]
+- id: enso_compare
+  question: How much worse is the +2C hit in El Nino years than in La Nina years?
+  status: answered
+  tools: [nav_at_risk, calculate]
+  numbers: [{value: -544.7, unit: musd, tol: 0.6}, {value: -504.6, unit: musd, tol: 0.6}, {value: 7.9, unit: pct, tol: 0.1}]
+- id: super_nino
+  question: What does a super El Nino year do to NAV at +2C?
+  status: answered
+  tools: [nav_at_risk]
+  numbers: [{value: -361.9, unit: musd, tol: 0.6}]
+- id: warming_compare
+  question: Compare the portfolio loss at +1C with +2C.
+  status: answered
+  tools: [nav_at_risk, calculate]
+  numbers: [{value: -257.3, unit: musd, tol: 0.6}, {value: -506.4, unit: musd, tol: 0.6}]
+- id: tail
+  question: What is the tail risk at +2C? I want 95% VaR and expected shortfall.
+  status: answered
+  tools: [monte_carlo_nav]
+  numbers: [{value: 779.0, unit: musd, tol: 15}, {value: 846.9, unit: musd, tol: 15}]
+- id: top_exposures
+  question: Which assets are most exposed at +2C?
+  status: answered
+  tools: [top_exposures]
+  numbers: [{value: -73.7, unit: musd, tol: 0.6}]
+- id: farmland
+  question: How bad is +2C for the farmland book?
+  status: answered
+  tools: [nav_at_risk]
+  numbers: [{value: -133.7, unit: musd, tol: 0.6}]
+- id: phoenix_heat
+  question: How often does today's 1-in-50 hottest day come back in Phoenix?
+  status: answered
+  tools: [heat_return_period]
+  numbers: [{value: 7.5, unit: years, tol: 0.06}, {value: 1.7, unit: years, tol: 0.06}]
+- id: ashburn_heat
+  question: Return period for extreme heat at the Ashburn data centre at +2C?
+  status: answered
+  tools: [heat_return_period]
+  numbers: [{value: 2.1, unit: years, tol: 0.06}]
+- id: repsol_orsted
+  question: How transparent are Repsol and Orsted on green bond allocation?
+  status: answered
+  tools: [bond_transparency]
+  numbers: [{value: 75, unit: score, tol: 0.5}, {value: 85, unit: score, tol: 0.5}]
+- id: bond_worst
+  question: Which green bond issuers have the least transparent allocation reports?
+  status: answered
+  tools: [bond_league]
+  numbers: [{value: 70, unit: score, tol: 0.5}]
+- id: nyscrf
+  question: Where is NYSCRF committing new private-market money?
+  status: answered
+  tools: [lp_commitments]
+  numbers: [{value: 58, unit: count, tol: 0.5}]
+- id: mixed
+  question: At +2C, which assets are most exposed, and how transparent is Orsted's green bond reporting?
+  status: answered
+  tools: [top_exposures, bond_transparency]
+  numbers: [{value: -73.7, unit: musd, tol: 0.6}, {value: 85, unit: score, tol: 0.5}]

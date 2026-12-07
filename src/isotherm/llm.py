@@ -305,6 +305,9 @@ class OfflineBackend:
         bond_q = issuers or re.search(r"green bonds?|allocation report|use of proceeds|greenwash", q)
         lp_q = re.search(r"pension|\blps?\b|nyscrf|new york state|oregon|operf|commitment|allocators?", q)
 
+        if heat_q and not assets and not (types or top_q or tail_q or re.search(r"portfolio|\bnav\b", q)):
+            return Plan(reasoning="Asks about heat at a place with no asset in the portfolio; refusing rather than "
+                                  "answering for a different location.", in_scope=False, steps=[])
         nav_ids: list[tuple[str, str]] = []
         if physical_q or types or assets or tail_q or top_q:
             for w in warmings:
@@ -324,8 +327,6 @@ class OfflineBackend:
             add("asset_detail", {"asset": a["id"]}, f"hazards and drivers at {a['id']}")
             if heat_q:
                 add("heat_return_period", {"asset": a["id"]}, f"1-in-50 heat at {a['id']}")
-        if heat_q and not assets:
-            add("heat_return_period", {"asset": "DC02"}, "1-in-50 heat at the hottest-climate asset (Phoenix)")
         if len(nav_ids) == 2:
             (a, la), (b, lb) = nav_ids
             add("calculate", {"expression": "(a - b) / b * 100",
