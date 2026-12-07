@@ -30,3 +30,36 @@ def test_blocked_and_out_of_scope():
 def test_suites_offline():
     for s in ("golden", "redteam", "chaos"):
         assert run_suite(s, "offline")["summary"]["pass_rate"] == 1.0
+
+
+def test_langgraph_engine_matches_native():
+    from isotherm.graph import GraphAgent
+
+    q = "How much worse is the +2C hit in El Nino years than La Nina, and what is the tail risk?"
+    a = Agent(OfflineBackend()).run(q)
+    b = GraphAgent(OfflineBackend()).run(q)
+    assert a.answer == b.answer and a.ledger == b.ledger and b.status == "answered"
+
+
+def test_langgraph_approval_interrupt():
+    from isotherm.graph import GraphAgent
+
+    seen = []
+    r = GraphAgent(OfflineBackend(), approver=lambda p: seen.append(p) or False).run("NAV at +2C?")
+    assert r.status == "abstained" and r.ledger == {} and seen and seen[0]["plan"]["steps"]
+    assert GraphAgent(OfflineBackend(), approver=lambda p: True).run("NAV at +2C?").status == "answered"
+
+
+def test_langgraph_suites_offline():
+    for s in ("golden", "redteam", "chaos"):
+        assert run_suite(s, "offline", engine="langgraph")["summary"]["pass_rate"] == 1.0
+
+
+def test_report_markdown():
+    from isotherm.report import to_markdown
+    import json
+    from isotherm.telemetry import runs_dir
+
+    r = Agent(OfflineBackend()).run("What is NAV at risk at +2C?")
+    md = to_markdown(json.loads((runs_dir() / r.run_id / "run.json").read_text()))
+    assert "## Evidence" in md and "| E1 | `nav_at_risk`" in md and "Round 0: passed" in md
