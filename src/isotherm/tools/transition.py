@@ -91,6 +91,10 @@ def bond_transparency(a: BondArgs):
         facts.append(Fact("top_category_pct", cats[0]["pct"], "pct", f"largest category: {cats[0]['name']}"))
     if r.get("allocated") is not None:
         facts.append(Fact("allocated", r["allocated"], "x", f"allocated, {r.get('currency')} m"))
+    for i, fl in enumerate(sc["flags"]):
+        for n, pct in re.findall(r"(\d+(?:\.\d+)?)\s?(%)?", fl):
+            if not (1900 <= float(n) <= 2100):
+                facts.append(Fact(f"flag{i}:{n}", float(n), "pct" if pct else "x", f"number quoted in flag {i + 1}"))
     if sc["age"] is not None:
         facts.append(Fact("age_months", sc["age"], "count", "report age in months"))
     data = {"id": r["id"], "title": r.get("title"), "as_of": r.get("as_of"), "assurance": r.get("assurance"),
