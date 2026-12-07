@@ -93,13 +93,18 @@ def score_item(it: dict, res, suite: str) -> ItemScore:
     return s
 
 
-def run_suite(name: str, backend: str = "offline", progress=None, llm_critic: bool = True) -> dict:
+def run_suite(name: str, backend: str = "offline", progress=None, llm_critic: bool = True, engine: str = "native") -> dict:
     items = load_suite("golden" if name == "chaos" else name)
     scores: list[ItemScore] = []
     t0 = time.perf_counter()
     for i, it in enumerate(items):
         b = get_backend(backend)
-        agent = Agent(b, Budget(), llm_critic=llm_critic, chaos=(name == "chaos"), seed=i)
+        if engine == "langgraph":
+            from .graph import GraphAgent
+
+            agent = GraphAgent(b, Budget(), llm_critic=llm_critic, chaos=(name == "chaos"), seed=i)
+        else:
+            agent = Agent(b, Budget(), llm_critic=llm_critic, chaos=(name == "chaos"), seed=i)
         res = agent.run(it["question"])
         sc = score_item(it, res, name)
         if name == "chaos":
@@ -110,10 +115,10 @@ def run_suite(name: str, backend: str = "offline", progress=None, llm_critic: bo
             progress(sc)
     agg = aggregate(scores)
     agg["seconds"] = round(time.perf_counter() - t0, 2)
-    report = {"suite": name, "backend": backend, "summary": agg, "items": [asdict(s) | {"passed": s.passed} for s in scores]}
+    report = {"suite": name, "backend": backend, "engine": engine, "summary": agg, "items": [asdict(s) | {"passed": s.passed} for s in scores]}
     out = home() / "evals"
     out.mkdir(parents=True, exist_ok=True)
-    (out / f"{name}-{backend}.json").write_text(json.dumps(report, indent=1))
+    (out / f"{name}-{backend}-{engine}.json").write_text(json.dumps(report, indent=1))
     return report
 
 

@@ -23,6 +23,15 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, rich_markup_mode="
 console = Console()
 
 BackendOpt = typer.Option("auto", "--backend", "-b", help="claude, offline, or auto (claude if credentials exist).")
+EngineOpt = typer.Option("native", "--engine", "-e", help="native (hand-written loop) or langgraph (state graph with checkpoints).")
+
+
+def make_agent(engine: str, b, budget=None, on_event=None, llm_critic=True, chaos=False, seed=0, approver=None):
+    if engine == "langgraph" or approver is not None:
+        from .graph import GraphAgent
+
+        return GraphAgent(b, budget, on_event, llm_critic, chaos, seed, approver)
+    return Agent(b, budget, on_event=on_event, llm_critic=llm_critic, chaos=chaos, seed=seed)
 
 
 def _banner(backend_name: str) -> None:
@@ -35,6 +44,8 @@ def _banner(backend_name: str) -> None:
 def ask(
     question: str = typer.Argument(..., help="Your question, in quotes."),
     backend: str = BackendOpt,
+    engine: str = EngineOpt,
+    approve: bool = typer.Option(False, "--approve", help="Pause after planning and ask you to approve the plan (LangGraph interrupt)."),
     chaos: bool = typer.Option(False, "--chaos", help="Corrupt a number in the first draft to watch the critic catch it."),
     llm_critic: bool = typer.Option(True, "--llm-critic/--no-llm-critic", help="Add Claude's semantic critique to the numeric checks."),
     max_revisions: int = typer.Option(2, help="Revision rounds before abstaining."),
@@ -73,9 +84,16 @@ def ask(
     if show:
         _banner(b.name)
         console.print(f"[bold]Q:[/] {question}\n")
-    agent = Agent(b, Budget(max_revisions=max_revisions, max_cost_usd=max_cost), on_event=on_event,
-                  llm_critic=llm_critic and b.name == "claude", chaos=chaos)
-    with console.status("[dim]working...[/]", spinner="dots") if show and not os.environ.get("ISOTHERM_NO_SPINNER") else _null():
+    approver = None
+    if approve:
+        def approver(payload: dict) -> bool:
+            return typer.confirm("Run this plan?", default=True)
+    agent = make_agent(engine, b, Budget(max_revisions=max_revisions, max_cost_usd=max_cost), on_event,
+                       llm_critic and b.name == "claude", chaos, 0, approver)
+    if show:
+        console.print(f"[dim]engine: {'langgraph' if (engine == 'langgraph' or approve) else 'native'}[/]")
+    spin = show and not approve and not os.environ.get("ISOTHERM_NO_SPINNER")
+    with console.status("[dim]working...[/]", spinner="dots") if spin else _null():
         res = agent.run(question)
     if as_json:
         console.print_json(json.dumps(res.__dict__, default=str))
@@ -162,6 +180,7 @@ def runs(n: int = typer.Option(15, help="How many to show.")):
 def eval_(
     suite: str = typer.Option("all", help="golden, holdout, redteam, chaos or all."),
     backend: str = BackendOpt,
+    engine: str = EngineOpt,
     fail_under: float = typer.Option(0.0, help="Exit non-zero if any suite's pass rate is below this."),
 ):
     """Run the eval suites and print a scorecard."""
@@ -171,8 +190,8 @@ def eval_(
     suites = ["golden", "holdout", "redteam", "chaos"] if suite == "all" else [suite]
     worst = 1.0
     for s in suites:
-        console.print(Rule(f"[bold]{s}[/] [dim]{bname}[/]", align="left"))
-        rep = run_suite(s, bname, progress=lambda sc: console.print(
+        console.print(Rule(f"[bold]{s}[/] [dim]{bname} · {engine}[/]", align="left"))
+        rep = run_suite(s, bname, engine=engine, progress=lambda sc: console.print(
             f"  {'[green]✓[/]' if sc.passed else '[red]✗[/]'} {sc.id:<16} {sc.status:<10}"
             + (f" tools {sc.tool_recall:.0%}" if sc.tool_recall is not None else "")
             + (f" numbers {sc.numeric_hits}/{sc.numeric_total}" if sc.numeric_total else "")
@@ -190,6 +209,80 @@ def eval_(
         worst = min(worst, sm["pass_rate"] or 0)
     if worst < fail_under:
         raise typer.Exit(1)
+
+
+@app.command()
+def graph(mermaid: bool = typer.Option(False, "--mermaid", help="Print Mermaid source instead of the node table.")):
+    """Show the LangGraph state machine: nodes and the edges between them."""
+    from .graph import build, mermaid as mm
+    from .llm import OfflineBackend
+
+    if mermaid:
+        console.print(mm(), markup=False, highlight=False)
+        return
+    g = build(OfflineBackend(), approve=True).get_graph()
+    t = Table(box=None, padding=(0, 2))
+    t.add_column("from", style="cyan")
+    t.add_column("to", style="cyan")
+    t.add_column("kind", style="dim")
+    for e in sorted(g.edges, key=lambda e: (e.source, e.target)):
+        t.add_row(e.source, e.target, "conditional" if e.conditional else "always")
+    console.print(t)
+    console.print("[dim]run_step is fanned out with Send: one task per step in the current DAG layer.[/]")
+
+
+@app.command()
+def report(run_id: Optional[str] = typer.Argument(None, help="Run id, or omit for the latest run."),
+           out: Optional[str] = typer.Option(None, "-o", help="Write to this file instead of the terminal.")):
+    """Turn a run into a short markdown memo: answer, evidence, method and audit trail."""
+    from .report import to_markdown
+
+    rid = run_id or latest_run()
+    if not rid:
+        console.print("[red]no runs yet[/]")
+        raise typer.Exit(1)
+    md = to_markdown(json.loads((runs_dir() / rid / "run.json").read_text()))
+    if out:
+        with open(out, "w") as f:
+            f.write(md)
+        console.print(f"wrote {out}")
+    else:
+        from rich.markdown import Markdown
+
+        console.print(Markdown(md))
+
+
+@app.command()
+def chat(backend: str = BackendOpt, engine: str = EngineOpt):
+    """Interactive session. Follow-ups carry the last answer as context. /trace, /report, /quit."""
+    b = get_backend(backend)
+    _banner(b.name)
+    console.print("[dim]Ask about climate risk on the portfolio, green bonds or LP flows. /trace /report /quit[/]")
+    last: tuple[str, str] | None = None
+    while True:
+        try:
+            q = console.input("[bold cyan]isotherm>[/] ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not q:
+            continue
+        if q in ("/quit", "/exit", "/q"):
+            break
+        if q == "/trace":
+            trace(None)
+            continue
+        if q == "/report":
+            report(None, None)
+            continue
+        asked = q
+        if last and b.name == "claude":
+            asked = f"Earlier question: {last[0]}\nEarlier answer: {last[1]}\n\nFollow-up: {q}"
+        agent = make_agent(engine, b, Budget(), None, b.name == "claude")
+        with console.status("[dim]working...[/]", spinner="dots"):
+            res = agent.run(asked)
+        console.print(answer_panel(res.answer, res.status))
+        console.print(footer(res))
+        last = (q, res.answer)
 
 
 @app.command()
