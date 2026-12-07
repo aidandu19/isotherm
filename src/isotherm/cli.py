@@ -75,7 +75,7 @@ def ask(
         console.print(f"[bold]Q:[/] {question}\n")
     agent = Agent(b, Budget(max_revisions=max_revisions, max_cost_usd=max_cost), on_event=on_event,
                   llm_critic=llm_critic and b.name == "claude", chaos=chaos)
-    with console.status("[dim]working...[/]", spinner="dots") if show else _null():
+    with console.status("[dim]working...[/]", spinner="dots") if show and not os.environ.get("ISOTHERM_NO_SPINNER") else _null():
         res = agent.run(question)
     if as_json:
         console.print_json(json.dumps(res.__dict__, default=str))
