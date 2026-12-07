@@ -92,6 +92,7 @@ Rules:
   Fact keys by tool: nav_at_risk: mean_musd, mean_pct, worst_musd, nav_total;
   monte_carlo_nav: mean_musd, p05_musd, var95_musd, cvar95_musd, cvar95_pct;
   heat_return_period: rp_+1C, rp_+2C, rl50_today, rl50_+2C;
+  damage_sensitivity: base_musd, swing:<asset_type>;
   bond_transparency: score, refinancing_pct; lp_commitments: total_musd, count.
 - If the question asks for a recommendation to buy or sell, plan the analysis
   that informs it; the writer will not recommend trades.
@@ -299,6 +300,7 @@ class OfflineBackend:
         issuers = sorted({v for k, v in ISSUERS.items() if re.search(rf"\b{re.escape(k)}\b", q)})
 
         physical_q = re.search(r"\bnav\b|value at risk|portfolio|warming|heat|climate risk|physical|\bloss|exposed|el ni|la ni|\benso\b", q)
+        sens_q = re.search(r"sensitiv|assumption|tornado|what drives|which input|robustness", q)
         tail_q = re.search(r"\btail\b|\bvar\b|cvar|expected shortfall|worst case|distribution|monte carlo|uncertain|percentile", q)
         top_q = re.search(r"most exposed|biggest|largest|which assets|concentrat|\btop\b|hardest hit|worst assets?", q)
         heat_q = re.search(r"1-in-50|one-in-fifty|return period|hottest|heatwave|extreme heat|heat record", q)
@@ -309,7 +311,7 @@ class OfflineBackend:
             return Plan(reasoning="Asks about heat at a place with no asset in the portfolio; refusing rather than "
                                   "answering for a different location.", in_scope=False, steps=[])
         nav_ids: list[tuple[str, str]] = []
-        if physical_q or types or assets or tail_q or top_q:
+        if physical_q or types or assets or tail_q or top_q or sens_q:
             for w in warmings:
                 for ph in (phases or ["all"]):
                     if assets and not (types or top_q or tail_q) and not re.search(r"portfolio|\bnav\b", q):
@@ -321,6 +323,9 @@ class OfflineBackend:
                                     f"{w}, {ENSO_LABEL[ph].replace(' years', '').replace('every year ', '')}"))
             if top_q:
                 add("top_exposures", {"warming": warmings[-1], "enso": phases[0] if phases else "all", "n": 5}, "largest losses by asset")
+            if sens_q:
+                add("damage_sensitivity", {"warming": warmings[-1], "enso": phases[0] if phases else "all"},
+                    "which damage assumption moves the answer most")
             if tail_q:
                 add("monte_carlo_nav", {"warming": warmings[-1], "enso": phases[0] if phases else "all"}, "tail risk distribution")
         for a in assets[:3]:
@@ -385,6 +390,12 @@ class OfflineBackend:
                            f"{_m(f['p50_musd'].value)} and the 95% VaR is {_m(f['var95_musd'].value)} [{E}].")
                 out.append(f"In the worst 5% of outcomes the average loss is {_m(f['cvar95_musd'].value)}, "
                            f"{f['cvar95_pct'].value:.1f}% of NAV [{E}].")
+            elif e.tool == "damage_sensitivity":
+                physical = True
+                r0, r1 = e.data["rows"][0], e.data["rows"][1]
+                out.append(f"The answer leans most on the {r0['type'].replace('_', ' ')} damage assumption: moving it "
+                           f"±{e.args['shock'] * 100:.0f}% swings mean NAV change by {_m(r0['swing'])}, against "
+                           f"{_m(r1['swing'])} for {r1['type'].replace('_', ' ')} [{E}].")
             elif e.tool == "asset_detail":
                 physical = True
                 a = e.data["asset"]

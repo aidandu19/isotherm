@@ -210,3 +210,37 @@ def monte_carlo_nav(a: MCArgs):
     ]
     hist, edges = np.histogram(nav, bins=24)
     return {"hist": hist.tolist(), "edges": edges.round(1).tolist(), "warming": a.warming, "enso": a.enso}, facts
+
+
+# ---------------------------------------------------------- damage_sensitivity
+class SensArgs(BaseModel):
+    warming: Warming
+    enso: Enso = "all"
+    shock: float = Field(0.5, ge=0.05, le=1.0, description="Scale each asset type's damage sensitivity down and up by this fraction.")
+
+
+@tool("damage_sensitivity", "physical", SensArgs)
+def damage_sensitivity(a: SensArgs):
+    """Tornado analysis of the model's assumptions: for each asset type, scale its damage sensitivity down and up by `shock` (others fixed) and report how far the portfolio's mean NAV change moves. Ranks which assumption the answer depends on most."""
+    assets = _assets()
+    m, _ = _matrix(a.warming, a.enso, assets)
+    val = np.array([x["value_musd"] for x in assets])
+    types = np.array([x["asset_type"] for x in assets])
+
+    def mean_nav(mult: dict[str, float]) -> float:
+        k = np.array([mult.get(t, 1.0) for t in types])
+        return float((np.clip(m * k[:, None], -0.6, 1.0) * val[:, None]).sum(axis=0).mean())
+
+    base = mean_nav({})
+    rows = []
+    for t in sorted(set(types)):
+        lo, hi = mean_nav({t: 1 - a.shock}), mean_nav({t: 1 + a.shock})
+        rows.append({"type": str(t), "low": lo, "high": hi, "swing": abs(hi - lo)})
+    rows.sort(key=lambda r: -r["swing"])
+    facts = [Fact("base_musd", base, "musd", "base mean NAV change"),
+             Fact("shock_pct", a.shock * 100, "pct", "size of the up/down shock to each sensitivity")]
+    for r in rows:
+        facts.append(Fact(f"swing:{r['type']}", r["swing"], "musd", f"swing from ±{a.shock:.0%} on {r['type']} sensitivity"))
+        facts.append(Fact(f"low:{r['type']}", r["low"], "musd", f"mean NAV change with {r['type']} damage x{1 - a.shock:.2f}"))
+        facts.append(Fact(f"high:{r['type']}", r["high"], "musd", f"mean NAV change with {r['type']} damage x{1 + a.shock:.2f}"))
+    return {"rows": rows, "base": base, "shock": a.shock}, facts

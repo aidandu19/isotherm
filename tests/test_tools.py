@@ -68,4 +68,13 @@ def test_lp_eur_converted():
 
 
 def test_registry_size():
-    assert len(REGISTRY) == 9
+    assert len(REGISTRY) == 10
+
+
+def test_damage_sensitivity_ranks_and_brackets_base():
+    e, _ = call("damage_sensitivity", {"warming": "+2C"}, Ledger())
+    rows = e.data["rows"]
+    assert rows == sorted(rows, key=lambda r: -r["swing"])
+    for r in rows:
+        if r["swing"] > 1:  # tiny swings can be non-monotonic: the +/-60%/100% NOI caps bind
+            assert min(r["low"], r["high"]) <= e.data["base"] <= max(r["low"], r["high"])

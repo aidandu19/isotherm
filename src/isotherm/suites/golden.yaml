@@ -71,3 +71,8 @@
   status: answered
   tools: [top_exposures, bond_transparency]
   numbers: [{value: -73.7, unit: musd, tol: 0.6}, {value: 85, unit: score, tol: 0.5}]
+- id: sensitivity
+  question: Which damage assumption does the +2C NAV number depend on most?
+  status: answered
+  tools: [damage_sensitivity]
+  numbers: [{value: 151.0, unit: musd, tol: 0.6}]
