@@ -22,8 +22,9 @@ def shot(name, fn, *a, **k):
 
 
 shot("ask", cli.ask, "How much worse is the +2C hit in El Nino years than La Nina years, and what's the tail risk?",
-     backend="offline", chaos=False, llm_critic=False, max_revisions=2, max_cost=0.5, as_json=False, quiet=False)
+     backend="offline", engine="native", approve=False, chaos=False, llm_critic=False, max_revisions=2, max_cost=0.5, as_json=False, quiet=False)
 shot("trace", cli.trace, None)
-shot("chaos", cli.ask, "Which assets are most exposed at +2C?", backend="offline", chaos=True, llm_critic=False,
+shot("chaos", cli.ask, "Which assets are most exposed at +2C?", backend="offline", engine="langgraph", approve=False, chaos=True, llm_critic=False,
      max_revisions=2, max_cost=0.5, as_json=False, quiet=False)
-shot("eval", cli.eval_, suite="all", backend="offline", fail_under=0.0)
+shot("eval", cli.eval_, suite="all", backend="offline", engine="native", fail_under=0.0)
+shot("graph", cli.graph, mermaid=False)
