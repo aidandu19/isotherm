@@ -45,7 +45,7 @@ def _fmt_args(a: dict) -> str:
 
 def _fmt(v: float, unit: str) -> str:
     if unit == "musd":
-        return f"${v:,.1f}m"
+        return f"{'-' if v < 0 else ''}${abs(v):,.1f}m"
     if unit == "pct":
         return f"{v:.2f}%"
     if unit == "degC":

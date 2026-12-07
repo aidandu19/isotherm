@@ -9,6 +9,7 @@ hitting one ends the run with what is verified so far, never with a guess.
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import random
 import re
@@ -96,11 +97,15 @@ def _resolve(obj: Any, by_step: dict[str, str], ledger: Ledger) -> Any:
 def _corrupt(text: str, rng: random.Random) -> str:
     """Chaos mode: change one cited number so the critic has something real to catch."""
     nums = list(re.finditer(r"\$\d[\d,]*\.\d", text))
-    if not nums:
-        return text
-    m = rng.choice(nums)
-    v = float(m.group(0)[1:].replace(",", ""))
-    return text[: m.start()] + f"${v * 1.37:,.1f}" + text[m.end():]
+    if nums:
+        m = rng.choice(nums)
+        v = float(m.group(0)[1:].replace(",", ""))
+        return text[: m.start()] + f"${v * 1.37:,.1f}" + text[m.end():]
+    nums = list(re.finditer(r"\b(\d+)(/100|\.\d%)", text))
+    if nums:
+        m = rng.choice(nums)
+        return text[: m.start()] + str(int(m.group(1)) + 13) + m.group(2) + text[m.end():]
+    return text
 
 
 class Agent:
@@ -241,8 +246,10 @@ class Agent:
                         self.emit("step", {"result": out[-1]})
                     else:
                         ready.append(s)
+                # copy the OTel context into each worker so tool spans nest under this layer
+                ctxs = [contextvars.copy_context() for _ in ready]
                 with ThreadPoolExecutor(max_workers=max(1, len(ready))) as pool:
-                    results = list(pool.map(lambda s: self._run_step(s, ledger, by_step), ready))
+                    results = list(pool.map(lambda sc: sc[1].run(self._run_step, sc[0], ledger, by_step), zip(ready, ctxs)))
                 for r in results:
                     out.append(r)
                     if r.entry_id:
