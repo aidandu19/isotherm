@@ -1,0 +1,35 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "isotherm"
+version = "0.1.0"
+description = "An agentic climate-finance analyst for the terminal: plans, calls tools, checks its own numbers, and shows its work."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{ name = "Aidan du Preez" }]
+dependencies = [
+  "anthropic>=2.0",
+  "typer>=0.12",
+  "rich>=13.7",
+  "pydantic>=2.6",
+  "numpy>=1.26",
+  "pyyaml>=6",
+  "opentelemetry-sdk>=1.25",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+otlp = ["opentelemetry-exporter-otlp>=1.25"]
+
+[project.scripts]
+isotherm = "isotherm.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/isotherm"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
