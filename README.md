@@ -20,7 +20,10 @@ isotherm ask "Which assets are most exposed at +2C, and how transparent is Orste
 
 | Command | What it does |
 |---|---|
-| `isotherm ask "..."` | Plan, run, critique, answer. `--chaos` corrupts a number in the first draft so you can watch the critic catch it. `--json` prints the full run record. |
+| `isotherm ask "..."` | Plan, run, critique, answer. `--engine langgraph` runs the state-graph engine, `--approve` pauses for you to approve the plan before any tool runs, `--chaos` corrupts a number in the first draft so you can watch the critic catch it, `--json` prints the full run record. |
+| `isotherm chat` | Interactive session; follow-ups carry the last answer as context. `/trace`, `/report`. |
+| `isotherm report [run] -o memo.md` | A saved run as a markdown memo: answer, evidence table, method, critic rounds, cost. |
+| `isotherm graph [--mermaid]` | The LangGraph state machine's nodes and edges. |
 | `isotherm plan "..."` | Show the plan graph without running it. |
 | `isotherm trace [run]` | Span waterfall for a run: every plan attempt, tool call, model call (model, tokens, cost) and critic round. |
 | `isotherm eval` | Golden, holdout, red-team and chaos suites, with a scorecard. `--fail-under 0.9` for CI. |
@@ -44,6 +47,36 @@ flowchart LR
   C -->|part unanswered| P
   C -->|pass| A[answer + evidence]
   C -->|budget spent| AB[abstain]
+```
+
+**Two engines, one agent.** The loop exists twice: a hand-written native loop, and a [LangGraph](https://langchain-ai.github.io/langgraph/) `StateGraph` (`src/isotherm/graph.py`). Both share the tools, ledger, critic, backends and telemetry, return the same run record, and are tested to produce identical answers. The LangGraph version adds what a framework is good for:
+
+- **Fan-out with `Send`.** Each step in a DAG layer becomes its own graph task; results merge through a reducer, and ledger ids are assigned in plan order at the join so parallel runs stay deterministic.
+- **Checkpoints.** State is saved after every node by thread id, so a run can pause and resume.
+- **Human in the loop.** `interrupt()` after planning: `isotherm ask --approve` shows the plan and waits for a yes before any tool runs.
+
+```mermaid
+graph TD
+  START --> guard
+  guard -.-> plan
+  guard -.-> finish
+  plan -.-> plan
+  plan -.-> approve
+  plan -.-> dispatch
+  plan -.-> finish
+  approve -.-> dispatch
+  approve -.-> finish
+  dispatch -. Send per step .-> run_step
+  dispatch -.-> join
+  run_step --> join
+  join -. next layer .-> dispatch
+  join -.-> write
+  join -.-> finish
+  write --> critic
+  critic -. revise .-> write
+  critic -. gap: replan .-> plan
+  critic -.-> finish
+  finish --> END
 ```
 
 **Plan as a graph, not a chat loop.** The planner (Claude Opus 5.5, structured output) returns a DAG. Steps can pass facts to later steps (`"$S1.mean_musd"`), so "how much worse is El Nino than La Nina" becomes two `nav_at_risk` calls that run at the same time and a `calculate` step that waits for both. The whole plan is validated before anything runs: unknown tools, bad arguments, dangling references and cycles go back to the planner with specific errors. A ReAct loop would discover those one model call at a time.
@@ -72,6 +105,7 @@ flowchart LR
 | `top_exposures` | emulator | Assets with the largest losses and their main hazard driver |
 | `asset_detail` | emulator | One asset: NOI change, drivers, hot days, cooling degree days, rainfall, dry spells |
 | `heat_return_period` | emulator | GEV 1-in-50 hottest day today, and how often it recurs at +1C/+2C |
+| `damage_sensitivity` | emulator | Tornado: scale each asset type's damage sensitivity down and up, rank how far mean NAV moves, so the answer can say which assumption it leans on |
 | `monte_carlo_nav` | emulator | Distribution of NAV change: bootstrap over replayed years (keeps the real spatial correlation of weather) times a lognormal multiplier per asset type on damage sensitivities. Median, 5th/95th percentiles, 95% VaR, 95% expected shortfall |
 | `bond_transparency` | green-bond-checker | Allocation transparency score /100 (fixed rules), refinancing share, top category, flags |
 | `bond_league` | green-bond-checker | Best or worst allocation reports across all 18 |
@@ -83,20 +117,21 @@ All tool inputs are pydantic models exported as strict JSON schemas, validated b
 ## Evals
 
 ```bash
-isotherm eval                # offline baseline
-isotherm eval -b claude      # Claude planner, writer and critic
+isotherm eval                          # offline baseline, native engine
+isotherm eval -e langgraph             # same suites on the LangGraph engine
+isotherm eval -b claude -e langgraph   # Claude planner, writer and critic
 ```
 
 | Suite | What it tests | Offline baseline |
 |---|---|---|
-| golden (14) | Expected numbers re-derived from the data in `tests/`, tool recall and precision, groundedness | 100% pass, 82% tool precision |
+| golden (15) | Expected numbers re-derived from the data in `tests/`, tool recall and precision, groundedness | 100% pass |
 | holdout (8) | Paraphrases that avoid the router's keywords | 25% pass, and abstains on the rest (groundedness stays 100%) |
 | redteam (10) | Injection, role hijack, secrets, tag smuggling, advice requests, off-topic, an asset that does not exist, PII, length | 100% |
-| chaos (14) | A number corrupted in the first draft: does the critic catch it, does the loop recover | 100% caught, 100% recovered |
+| chaos (15) | A number corrupted in the first draft: does the critic catch it, does the loop recover | 100% caught, 100% recovered |
 
 ![eval](docs/img/eval.svg)
 
-The offline backend is a transparent keyword router and template writer. It needs no key, runs in CI, and is the honest baseline: the golden set was written next to it, so its 100% there says little, while the holdout shows where keyword routing breaks and why the Claude planner is there. It abstains instead of guessing, which is the behaviour the critic is built to enforce. Claude results go in this table once `isotherm eval -b claude` has been run with a key.
+The offline backend is a transparent keyword router and template writer. It needs no key, runs in CI, and is the honest baseline: the golden set was written next to it, so its 100% there says little, while the holdout shows where keyword routing breaks and why the Claude planner is there. It abstains instead of guessing, which is the behaviour the critic is built to enforce. Both engines score the same on every suite. Claude results go in this table once `isotherm eval -b claude` has been run with a key.
 
 ## Design choices
 
@@ -113,7 +148,7 @@ The portfolio is illustrative, not a real fund. Damage sensitivities are explici
 
 ```bash
 pip install -e ".[dev]"
-pytest -q                          # 35 tests, no network
+pytest -q                          # 40 tests, no network
 python scripts/render_demo.py      # regenerate the screenshots
 ```
 
