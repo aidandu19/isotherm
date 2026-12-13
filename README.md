@@ -8,7 +8,7 @@ isotherm ask "How much worse is the +2C hit in El Nino years than La Nina years,
 
 ![isotherm ask](docs/img/ask.svg)
 
-The numbers come from three of my own projects, not from a model: [climate-emulator-stress](https://github.com/aidandu19/climate-emulator-stress) (ERA5 1979-2022 replayed at +1C and +2C over a 36-asset illustrative portfolio), [green-bond-checker](https://github.com/aidandu19/green-bond-checker) (18 allocation reports read from issuer PDFs) and [fund-diligence-screener](https://github.com/aidandu19/fund-diligence-screener) (LP Radar: 69 new commitments by New York State Common and Oregon PERS). The model's job is to plan, pick tools and write. It is never trusted with a number.
+The numbers come from three of my own projects, not from a model: [climate-emulator-stress](https://github.com/aidandu19/climate-emulator-stress) (ERA5 1979-2022 replayed at +1C and +2C over a 36-asset illustrative portfolio), [green-bond-checker](https://github.com/aidandu19/green-bond-checker) (18 allocation reports read from issuer PDFs) and fund-diligence-screener, a private repo (LP Radar: 69 new commitments by New York State Common and Oregon PERS). The model's job is to plan, pick tools and write. It is never trusted with a number.
 
 ## Install
 
@@ -131,7 +131,7 @@ isotherm eval -b claude -e langgraph   # Claude planner, writer and critic
 
 ![eval](docs/img/eval.svg)
 
-The offline backend is a transparent keyword router and template writer. It needs no key, runs in CI, and is the honest baseline: the golden set was written next to it, so its 100% there says little, while the holdout shows where keyword routing breaks and why the Claude planner is there. It abstains instead of guessing, which is the behaviour the critic is built to enforce. Both engines score the same on every suite. Claude results go in this table once `isotherm eval -b claude` has been run with a key.
+The offline backend is a transparent keyword router and template writer. It needs no key, runs in CI, and is the honest baseline: the golden set was written next to it, so its 100% there says little, while the holdout shows where keyword routing breaks and why the Claude planner is there. It abstains instead of guessing, which is the behaviour the critic is built to enforce. Both engines score the same on every suite. The table shows the offline baseline so anyone can reproduce it without a key; run `isotherm eval -b claude` to score the Claude path on the same suites.
 
 ## Design choices
 
