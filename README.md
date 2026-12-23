@@ -1,22 +1,23 @@
 # isotherm
 
-**An agentic climate-finance analyst for the terminal.** Ask it a question about physical climate risk, green bond spending or where pension money is going. It plans a graph of tool calls, runs the independent ones in parallel, drafts a cited answer, checks every number in that draft against what the tools returned, and rewrites or abstains when a number does not hold up. Every run is traced with OpenTelemetry and every behaviour is scored by an eval suite.
+**A climate-finance analyst for the terminal that checks its own numbers.** Ask about physical climate risk, green bond spending or where pension money is going. It plans the work, runs the tools in parallel, writes a cited answer, then checks every figure against the evidence. If a figure doesn't hold up it rewrites the answer, or declines to give one.
 
-```bash
-isotherm ask "How much worse is the +2C hit in El Nino years than La Nina years, and what's the tail risk?"
-```
+<img alt="An isotherm run: four tool calls, a deliberately corrupted number caught by the critic, then an answer with every number cited" src="docs/img/hero.png">
 
-![isotherm ask](docs/img/ask.svg)
+[Install](#install) · [How it is prompted](#how-it-is-prompted) · [How a run works](#how-a-run-works) · [Evals](#evals) · [Limits](#data-and-limits)
 
-The numbers come from three of my own projects, not from a model: [climate-emulator-stress](https://github.com/aidandu19/climate-emulator-stress) (ERA5 1979-2022 replayed at +1C and +2C over a 36-asset illustrative portfolio), [green-bond-checker](https://github.com/aidandu19/green-bond-checker) (18 allocation reports read from issuer PDFs) and fund-diligence-screener, a private repo (LP Radar: 69 new commitments by New York State Common and Oregon PERS). The model's job is to plan, pick tools and write. It is never trusted with a number.
+The picture condenses a real run with `--chaos`, which breaks a number on purpose to show the critic catching it.
 
 ## Install
 
 ```bash
 pipx install git+https://github.com/aidandu19/isotherm
-ant auth login        # or set ANTHROPIC_API_KEY; without either, isotherm runs its offline baseline
+ant auth login        # or set ANTHROPIC_API_KEY; without either, it runs an offline baseline
 isotherm ask "Which assets are most exposed at +2C, and how transparent is Orsted's green bond reporting?"
 ```
+
+<details>
+<summary><b>All commands</b></summary>
 
 | Command | What it does |
 |---|---|
@@ -28,6 +29,23 @@ isotherm ask "Which assets are most exposed at +2C, and how transparent is Orste
 | `isotherm trace [run]` | Span waterfall for a run: every plan attempt, tool call, model call (model, tokens, cost) and critic round. |
 | `isotherm eval` | Golden, holdout, red-team and chaos suites, with a scorecard. `--fail-under 0.9` for CI. |
 | `isotherm tools` / `runs` / `data` | Tool catalogue, run history, data provenance. |
+
+</details>
+
+The numbers come from three of my own projects: [climate-emulator-stress](https://github.com/aidandu19/climate-emulator-stress) (44 years of weather replayed at +1C and +2C over 36 illustrative assets), [green-bond-checker](https://github.com/aidandu19/green-bond-checker) (18 allocation reports read from issuer PDFs) and LP Radar in fund-diligence-screener, a private repo (69 new commitments by New York State Common and Oregon PERS). The model plans, picks tools and writes. It is never trusted with a number.
+
+## How it is prompted
+
+The prompts are short. Most of the reliability comes from the harness around them.
+
+| Technique | Where | Why |
+|---|---|---|
+| **Plan, then execute** | `PLANNER_SYSTEM` in [`llm.py`](src/isotherm/llm.py), [`plan.py`](src/isotherm/plan.py) | Claude Opus 5.5 returns the whole plan as a graph of steps under a strict schema. Code rejects unknown tools, bad arguments and cycles before anything runs. |
+| **Context limited to evidence** | `WRITER_SYSTEM`, [`ledger.py`](src/isotherm/ledger.py) | The writer sees named facts with units, never raw documents, and cites an entry after every number. |
+| **Evaluator and optimiser** | [`critic.py`](src/isotherm/critic.py), `CRITIC_SYSTEM` | Code checks every number first. Claude Sonnet 5.5 then looks only for what code can't see, such as a misread or an unanswered part. Exact failures go back to the writer. |
+| **Parallel fan-out** | [`graph.py`](src/isotherm/graph.py) | Independent steps run at once through LangGraph's `Send`. |
+| **Human approval** | `--approve` | The run pauses after planning and waits for a yes before any tool runs. |
+| **Declining to answer** | [`agent.py`](src/isotherm/agent.py) | When the revision budget runs out, it says so instead of shipping an unverified figure. |
 
 ## How a run works
 
@@ -48,6 +66,16 @@ flowchart LR
   C -->|pass| A[answer + evidence]
   C -->|budget spent| AB[abstain]
 ```
+
+A few details that matter:
+
+- **Steps can use earlier results.** "How much worse is El Niño than La Niña" becomes two `nav_at_risk` calls at the same time and a `calculate` step that waits for both.
+- **Derived numbers are computed, never written.** Differences and ratios come from the `calculate` tool, so they land in the evidence too.
+- **The critic does arithmetic.** Each number needs a citation that exists and a value that matches it, allowing for rounding and $bn to $m. If the number sits in a different entry, the critic says which one.
+- **Guardrails at three points.** Injection and credential requests are blocked on the way in, text from source documents is scrubbed of instructions, and buy or sell language fails the critic on the way out.
+
+<details>
+<summary><b>Two engines: a hand-written loop and LangGraph</b></summary>
 
 **Two engines, one agent.** The loop exists twice: a hand-written native loop, and a [LangGraph](https://langchain-ai.github.io/langgraph/) `StateGraph` (`src/isotherm/graph.py`). Both share the tools, ledger, critic, backends and telemetry, return the same run record, and are tested to produce identical answers. The LangGraph version adds what a framework is good for:
 
@@ -79,15 +107,10 @@ graph TD
   finish --> END
 ```
 
-**Plan as a graph, not a chat loop.** The planner (Claude Opus 5.5, structured output) returns a DAG. Steps can pass facts to later steps (`"$S1.mean_musd"`), so "how much worse is El Nino than La Nina" becomes two `nav_at_risk` calls that run at the same time and a `calculate` step that waits for both. The whole plan is validated before anything runs: unknown tools, bad arguments, dangling references and cycles go back to the planner with specific errors. A ReAct loop would discover those one model call at a time.
+</details>
 
-**An evidence ledger.** Each tool call writes an entry `E1, E2, ...` holding named facts with units. The writer sees only those facts, never raw documents, and must cite an entry after every number. Derived numbers (differences, ratios) have to come from the `calculate` tool, so they land in the ledger too.
-
-**A critic that does arithmetic, not vibes.** Code checks every number in the draft: it must be cited, the citation must exist, and the value must match a fact in the cited entry within the rounding the text implies (with $bn to $m conversion, and "a loss of $506m" accepted for a fact of -506.4). If the number exists in a different entry, the critic says which one. Claude Sonnet 5.5 then adds what code cannot see: a misread, or part of the question left unanswered. Unsupported numbers send the draft back to the writer with the exact failures; gaps send the question back to the planner for more evidence. After the revision budget, the agent abstains rather than ship an unverified figure.
-
-![chaos run](docs/img/chaos.svg)
-
-**Guardrails at three points.** Input: prompt injection, role hijacking, tag smuggling and requests for credentials are blocked; emails and phone numbers are redacted before any model sees them; requests for trade recommendations are flagged so the answer stays analysis. Tools: text that comes from source documents is scrubbed of instruction-like content. Output: buy/sell/divest language fails the critic.
+<details>
+<summary><b>Budgets, tracing and repeatable runs</b></summary>
 
 **Budgets.** Steps per plan, tool calls, dollars and seconds are capped per run (`--max-cost`). Hitting a cap ends the run with what is verified, never with a guess.
 
@@ -97,7 +120,10 @@ graph TD
 
 **Repeatable model runs.** `ISOTHERM_CASSETTE=dir` records every model call; `ISOTHERM_CASSETTE_MODE=replay` plays them back, so an eval of the Claude path can be rerun in CI without spending tokens.
 
-## Tools
+</details>
+
+<details>
+<summary><b>The ten tools</b></summary>
 
 | Tool | Data | Answers |
 |---|---|---|
@@ -113,6 +139,8 @@ graph TD
 | `calculate` | ledger | Safe arithmetic over cited facts (AST whitelist, no names or calls) |
 
 All tool inputs are pydantic models exported as strict JSON schemas, validated before every call whether Claude or the planner made it.
+
+</details>
 
 ## Evals
 
@@ -133,12 +161,15 @@ isotherm eval -b claude -e langgraph   # Claude planner, writer and critic
 
 The offline backend is a transparent keyword router and template writer. It needs no key, runs in CI, and is the honest baseline: the golden set was written next to it, so its 100% there says little, while the holdout shows where keyword routing breaks and why the Claude planner is there. It abstains instead of guessing, which is the behaviour the critic is built to enforce. Both engines score the same on every suite. The table shows the offline baseline so anyone can reproduce it without a key; run `isotherm eval -b claude` to score the Claude path on the same suites.
 
-## Design choices
+<details>
+<summary><b>Design choices</b></summary>
 
 - **A CLI that owns its loop, not an MCP server.** An MCP server would expose these tools to someone else's agent. The interesting engineering is the loop around the tools: planning, validation, the ledger, the critic, budgets and tracing. Owning the harness is the point, so it is built on the Messages API directly rather than a hosted agent runtime.
 - **Two models, two jobs.** Opus 5.5 plans and writes; Sonnet 5.5 critiques and repairs arguments at low effort. Refusal fallbacks are on for every call (`fallbacks="default"`).
 - **Determinism where it is cheap.** Numbers are computed by code, checked by code and seeded where random. The model only decides what to compute and how to say it.
 - **Abstaining is a feature.** Every suite treats an unverified number as worse than no answer.
+
+</details>
 
 ## Data and limits
 
